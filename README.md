@@ -507,7 +507,7 @@ Option 3: Cluster-per-Tier (Tiered Multi-Tenancy)
 
 # 2. Store secrets in environment variables or secret manager
 $env:JWT_SECRET = "<generated-secret>"
-$env:MONGO_URI = "<REDACTED_MONGODB_URI>/master_db"
+$env:MONGO_URI = "<MONGODB_ATLAS_URI>"
 
 # 3. Use TLS for MongoDB connection
 # mongodb+srv:// automatically uses TLS
@@ -746,7 +746,7 @@ docker logs -f org-api
 # MongoDB Configuration
 MONGO_URI                  MongoDB connection string
                           Default: <REDACTED_MONGODB_URI>
-                          Example: <REDACTED_MONGODB_URI>/
+                          Example: <MONGODB_ATLAS_URI>
 
 MASTER_DB                 Name of the master database
                          Default: master_db

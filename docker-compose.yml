@@ -12,7 +12,8 @@ services:
     environment:
       MONGO_URI: <REDACTED_MONGODB_URI>
       MASTER_DB: master_db
-      JWT_SECRET: ${JWT_SECRET:-<REDACTED_JWT_SECRET>}
+      # Provide JWT secret via environment; do not use a fallback default in source control
+      JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRES_MINUTES: 60
       LOG_LEVEL: INFO
@@ -38,7 +39,8 @@ services:
       - "27017:27017"
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-password}
+      # Provide Mongo root password via environment; do not use a fallback default
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
       MONGO_INITDB_DATABASE: master_db
     volumes:
       - mongo_data:/data/db
