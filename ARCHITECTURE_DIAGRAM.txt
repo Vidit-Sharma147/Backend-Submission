@@ -1,0 +1,336 @@
+# ARCHITECTURE_DIAGRAM.txt
+
+This file contains ASCII diagrams of the system architecture.
+
+## System Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            CLIENT APPLICATIONS                              │
+│                    (Web Apps, Mobile Apps, Scripts)                         │
+└────────────────────────────────┬────────────────────────────────────────────┘
+                                 │
+                    HTTP/REST API (JSON)
+                                 │
+                                 ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          FASTAPI APPLICATION                                │
+│                                                                              │
+│  ┌────────────────────────────────────────────────────────────────────┐    │
+│  │  API Routes Layer (routes.py)                                     │    │
+│  │  ┌─────────────┐  ┌────────────┐  ┌────────────┐  ┌────────────┐ │    │
+│  │  │POST /create │  │GET /get    │  │PUT /update │  │DELETE /del │ │    │
+│  │  └─────────────┘  └────────────┘  └────────────┘  └────────────┘ │    │
+│  │  ┌──────────────────────┐                                         │    │
+│  │  │POST /admin/login     │                                         │    │
+│  │  └──────────────────────┘                                         │    │
+│  └────────────────┬─────────────────────────────────────────────────┘    │
+│                   │                                                         │
+│  ┌────────────────▼──────────────────────────────────────────────────┐    │
+│  │  Pydantic Models (models.py)                                     │    │
+│  │  ├─ OrgCreate     ├─ OrgUpdate    ├─ AdminLogin                  │    │
+│  │  └─ OrgGet       └─ TokenResponse                                 │    │
+│  └────────────────┬──────────────────────────────────────────────────┘    │
+│                   │                                                         │
+│  ┌────────────────▼──────────────────────────────────────────────────┐    │
+│  │  Service Layer (org_service.py)                                  │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ create_organization(name, email, password)              │    │    │
+│  │  │  - Check uniqueness                                     │    │    │
+│  │  │  - Hash password (bcrypt)                               │    │    │
+│  │  │  - Create collection (org_<name>)                       │    │    │
+│  │  │  - Insert master record                                 │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ get_organization_by_name(name)                          │    │    │
+│  │  │  - Find in master_db.organizations                      │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ update_organization(current, new_name, email, password) │    │    │
+│  │  │  - Validate new name uniqueness                         │    │    │
+│  │  │  - Copy collection if renaming                          │    │    │
+│  │  │  - Update master record                                 │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ delete_organization(name)                               │    │    │
+│  │  │  - Drop organization collection                         │    │    │
+│  │  │  - Delete master record                                 │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ admin_login(email, password)                            │    │    │
+│  │  │  - Find org by admin.email                              │    │    │
+│  │  │  - Verify password (bcrypt)                             │    │    │
+│  │  │  - Create JWT token                                     │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  └────────────────┬──────────────────────────────────────────────────┘    │
+│                   │                                                         │
+│  ┌────────────────▼──────────────────────────────────────────────────┐    │
+│  │  Authentication Layer (auth.py)                                  │    │
+│  │  ┌──────────────────────────────────────────────────────────┐    │    │
+│  │  │ hash_password(password) → bcrypt hash                   │    │    │
+│  │  │ verify_password(plain, hash) → bool                     │    │    │
+│  │  │ create_access_token(data) → JWT string                  │    │    │
+│  │  │ decode_token(token) → payload dict                      │    │    │
+│  │  │ get_current_admin(credentials) → admin payload          │    │    │
+│  │  └──────────────────────────────────────────────────────────┘    │    │
+│  └────────────────┬──────────────────────────────────────────────────┘    │
+│                   │                                                         │
+│  ┌────────────────▼──────────────────────────────────────────────────┐    │
+│  │  Database Layer (db.py, config.py)                              │    │
+│  │  ├─ MONGO_URI: Connection string                                │    │
+│  │  ├─ MASTER_DB: Database name                                   │    │
+│  │  ├─ JWT_SECRET: Token signing key                              │    │
+│  │  └─ Motor AsyncIOMotorClient (async driver)                    │    │
+│  └────────────────┬──────────────────────────────────────────────────┘    │
+└────────────────────┼──────────────────────────────────────────────────────┘
+                     │
+                     │ TCP Connection
+                     │ (Port 27017)
+                     ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            MONGODB DATABASE                                 │
+│                                                                              │
+│  ┌─────────────────────── master_db ──────────────────────────┐           │
+│  │                                                             │           │
+│  │  ┌──────────────────────────────────────────────────────┐ │           │
+│  │  │  organizations Collection (Master Registry)         │ │           │
+│  │  │  ├─ _id: ObjectId                                  │ │           │
+│  │  │  ├─ organization_name: String (UNIQUE)             │ │           │
+│  │  │  ├─ collection_name: String                        │ │           │
+│  │  │  ├─ connection: Object | null                      │ │           │
+│  │  │  ├─ admin:                                         │ │           │
+│  │  │  │  ├─ _id: ObjectId                              │ │           │
+│  │  │  │  ├─ email: String (INDEXED)                    │ │           │
+│  │  │  │  ├─ password_hash: String (bcrypt)             │ │           │
+│  │  │  │  └─ created_at: ISODate                        │ │           │
+│  │  │  └─ created_at: ISODate                           │ │           │
+│  │  └──────────────────────────────────────────────────────┘ │           │
+│  │                                                             │           │
+│  │  ┌──────────────────────────────────────────────────────┐ │           │
+│  │  │  org_acme-corp Collection (Org 1 Data)             │ │           │
+│  │  │  └─ [Custom documents per organization]            │ │           │
+│  │  └──────────────────────────────────────────────────────┘ │           │
+│  │                                                             │           │
+│  │  ┌──────────────────────────────────────────────────────┐ │           │
+│  │  │  org_techstart Collection (Org 2 Data)             │ │           │
+│  │  │  └─ [Custom documents per organization]            │ │           │
+│  │  └──────────────────────────────────────────────────────┘ │           │
+│  │                                                             │           │
+│  │  ┌──────────────────────────────────────────────────────┐ │           │
+│  │  │  ... More org_<name> Collections as needed          │ │           │
+│  │  └──────────────────────────────────────────────────────┘ │           │
+│  │                                                             │           │
+│  └─────────────────────────────────────────────────────────────┘           │
+│                                                                              │
+│  Index Summary:                                                            │
+│  ├─ organizations.organization_name (UNIQUE)                              │
+│  └─ organizations.admin.email (INDEXED)                                   │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Request-Response Flow Examples
+
+### 1. Create Organization Flow
+
+```
+CLIENT                           API                          DATABASE
+  │                              │                               │
+  │─ POST /org/create ──────────>│                               │
+  │  {org_name, email, pwd}      │                               │
+  │                              │                               │
+  │                              │─ Validate input              │
+  │                              │  (Pydantic)                  │
+  │                              │                               │
+  │                              │─ Check uniqueness ──────────>│
+  │                              │  (find org_name)             │
+  │                              │<─ Not exists ────────────────│
+  │                              │                               │
+  │                              │─ Hash password              │
+  │                              │  (bcrypt)                    │
+  │                              │                               │
+  │                              │─ Create collection ─────────>│
+  │                              │  (org_<name>)               │
+  │                              │<─ Collection created ────────│
+  │                              │                               │
+  │                              │─ Insert master record ──────>│
+  │                              │  (organizations coll)        │
+  │                              │<─ Inserted ────────────────│
+  │                              │                               │
+  │<─ 200 OK ──────────────────────                               │
+  │  {org_name, collection_name}  │                               │
+  │                              │                               │
+```
+
+### 2. Login and Authorization Flow
+
+```
+CLIENT                           API                          DATABASE
+  │                              │                               │
+  │─ POST /admin/login ─────────>│                               │
+  │  {email, password}           │                               │
+  │                              │                               │
+  │                              │─ Find admin ──────────────-->│
+  │                              │  (by email)                  │
+  │                              │<─ Admin found ────────────────│
+  │                              │                               │
+  │                              │─ Verify password            │
+  │                              │  (bcrypt verify)             │
+  │                              │  ✓ Match                    │
+  │                              │                               │
+  │                              │─ Create JWT token          │
+  │                              │  {admin_email,              │
+  │                              │   org_name,                 │
+  │                              │   org_id,                   │
+  │                              │   exp: now+60min}           │
+  │                              │                               │
+  │<─ 200 OK ──────────────────────                               │
+  │  {access_token, type}        │                               │
+  │                              │                               │
+  │                              │                               │
+  │─ DELETE /org/delete ────────>│                               │
+  │ Authorization: Bearer <token>│                               │
+  │                              │                               │
+  │                              │─ Extract token             │
+  │                              │─ Decode & verify JWT        │
+  │                              │─ Check signature (valid ✓)  │
+  │                              │─ Check expiration (valid ✓) │
+  │                              │─ Check org match (✓)        │
+  │                              │                               │
+  │                              │─ Drop collection ──────────>│
+  │                              │  (org_<name>)               │
+  │                              │<─ Dropped ──────────────────│
+  │                              │                               │
+  │                              │─ Delete master record ─────>│
+  │                              │  (remove from org coll)     │
+  │                              │<─ Deleted ───────────────────│
+  │                              │                               │
+  │<─ 200 OK ──────────────────────                               │
+  │  {detail: "Deleted"}         │                               │
+  │                              │                               │
+```
+
+## Data Isolation Architecture
+
+```
+Master Database (master_db)
+│
+├─────────────────────────────────────────────────────────┐
+│                  organizations Collection               │
+│  Contains metadata for all organizations               │
+│  ├─ acme-corp metadata                                 │
+│  ├─ techstart metadata                                 │
+│  ├─ startup-xyz metadata                               │
+│  └─ ... (admin creds, org IDs, etc)                    │
+└─────────────────────────────────────────────────────────┘
+│
+├─ org_acme-corp Collection          [Isolated]
+│  ├─ Document 1 (acme data)
+│  ├─ Document 2 (acme data)
+│  └─ ... (only acme-corp can access)
+│
+├─ org_techstart Collection          [Isolated]
+│  ├─ Document 1 (techstart data)
+│  ├─ Document 2 (techstart data)
+│  └─ ... (only techstart can access)
+│
+├─ org_startup-xyz Collection        [Isolated]
+│  ├─ Document 1 (startup data)
+│  ├─ Document 2 (startup data)
+│  └─ ... (only startup can access)
+│
+└─ ... More collections as needed
+```
+
+## Authentication Token Structure
+
+```
+Header:
+┌───────────────────────────────┐
+│ "alg": "HS256"                │
+│ "typ": "JWT"                  │
+└───────────────────────────────┘
+
+Payload:
+┌─────────────────────────────────────┐
+│ "admin_email": "admin@acme.com"     │
+│ "org_name": "acme-corp"             │
+│ "org_id": "507f1f77bcf86cd799..."   │
+│ "exp": 1702225000                   │
+└─────────────────────────────────────┘
+
+Signature:
+HMACSHA256(
+  base64UrlEncode(header) + "." +
+  base64UrlEncode(payload),
+  "your-secret-jwt-key"
+)
+
+Complete Token:
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.
+eyJhZG1pbl9lbWFpbCI6ImFkbWluQGFjbWUuY29tIiwi...
+5Jvf0k1x2Y3...
+```
+
+## Deployment Architecture
+
+```
+                    ┌──────────────────┐
+                    │  Client / Browser│
+                    └────────┬─────────┘
+                             │
+                    ┌────────▼─────────┐
+                    │   Load Balancer  │
+                    │   (Optional)     │
+                    └────────┬─────────┘
+                             │
+         ┌───────────────────┼───────────────────┐
+         │                   │                   │
+    ┌────▼────┐         ┌────▼────┐        ┌────▼────┐
+    │ API Pod │         │ API Pod │        │ API Pod │
+    │ (FastAPI)         │(FastAPI)         │(FastAPI)
+    │   Port │         │   Port │         │   Port │
+    │  :8000 │         │  :8000 │         │  :8000 │
+    └────┬────┘         └────┬────┘        └────┬────┘
+         │                   │                   │
+         └───────────────────┼───────────────────┘
+                             │
+                    ┌────────▼─────────┐
+                    │   MongoDB Atlas  │
+                    │   or Self-Mgmt   │
+                    │  Connection Pool │
+                    │  (Port 27017)    │
+                    └──────────────────┘
+
+Docker Compose:
+┌─────────────────────────────────────┐
+│          docker-compose             │
+├─────────────────────────────────────┤
+│ Service: api                        │
+│  ├─ Image: FastAPI app             │
+│  ├─ Port: 8000:8000                │
+│  └─ Depends_on: mongo              │
+│                                     │
+│ Service: mongo                      │
+│  ├─ Image: mongo:6.0               │
+│  ├─ Port: 27017:27017              │
+│  └─ Volume: mongo_data             │
+└─────────────────────────────────────┘
+```
+
+## Scaling Timeline
+
+```
+Organizations: 0 ──────────── 1,000 ───────── 10,000 ──────── 100,000
+Architecture: │              │              │              │
+              │              │              │              │
+         ┌────▼────┐     ┌────▼────┐   ┌────▼────┐    ┌────▼────┐
+         │ Current │     │ Sharding │   │ DB-per- │    │ Cluster │
+         │ Single │     │ (Multiple)    │ Tenant  │    │ per Org │
+         │   DB   │     │   DBs    │    │  (100) │    │ (High $)│
+         └────────┘     └──────────┘    └────────┘     └────────┘
+              ↓              ↓                ↓             ↓
+         Cost: $           Cost: $$        Cost: $$$   Cost: $$$$$
+         Ops: Low          Ops: Med        Ops: High   Ops: Extreme
+         Scale: Good       Scale: Great    Scale: Excellent
+```
